@@ -1,16 +1,16 @@
-import mongoose, { Document, Schema } from 'mongoose'
+import mongoose, { Document, Schema, Types } from 'mongoose'
 
 export interface IUser extends Document {
   username: string
   password: string
-  projects: string[]
+  projects: Types.ObjectId[]
 }
 
 const UserSchema = new Schema<IUser>(
   {
     username: { type: String, required: true, unique: true },
     password: { type: String, required: true },
-    projects: { type: [String], default: [] },
+    projects: { type: [Schema.Types.ObjectId], ref: 'Project', default: [] },
   },
   { timestamps: true }
 )
