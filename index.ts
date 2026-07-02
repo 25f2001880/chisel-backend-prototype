@@ -2,7 +2,7 @@ import express from "express";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import authRoutes from "./src/routes/auth";
-
+import model3D from "./src/routes/3dModel";
 dotenv.config();
 
 const app = express();
@@ -14,7 +14,7 @@ if (!MONGO_URI) {
 app.use(express.json());
 
 app.use("/api", authRoutes);
-
+app.use("/convert_3d", model3D);
 mongoose
   .connect(MONGO_URI)
   .then(() => {
