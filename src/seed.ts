@@ -11,12 +11,19 @@ dotenv.config();
 
 const MONGO_URI = process.env.MONGO_URI;
 if (!MONGO_URI) {
-  throw new Error("MONGO_URI is not defined");
+  throw new Error("MONGO_URI is not defined in .env");
 }
-
 const ROLES = [
-  "Architect", "Structural Engineer", "Foreman", "Electrician",
-  "Plumber", "Carpenter", "Mason", "Safety Officer", "Laborer", "Surveyor",
+  "Architect",
+  "Structural Engineer",
+  "Foreman",
+  "Electrician",
+  "Plumber",
+  "Carpenter",
+  "Mason",
+  "Safety Officer",
+  "Laborer",
+  "Surveyor",
 ];
 
 const FLOORPLAN_DATA = {
@@ -47,24 +54,107 @@ const FLOORPLAN_DATA = {
     { wall: 3, position: 7 },
   ],
   rooms: [
-    { name: "Living Room", polygon: [[0, 0], [5, 0], [5, 5], [0, 5]] },
-    { name: "Kitchen", polygon: [[5, 0], [12, 0], [12, 5], [5, 5]] },
-    { name: "Bedroom", polygon: [[0, 5], [8, 5], [8, 9], [0, 9]] },
-    { name: "Bathroom", polygon: [[8, 5], [12, 5], [12, 9], [8, 9]] },
+    {
+      name: "Living Room",
+      polygon: [
+        [0, 0],
+        [5, 0],
+        [5, 5],
+        [0, 5],
+      ],
+    },
+    {
+      name: "Kitchen",
+      polygon: [
+        [5, 0],
+        [12, 0],
+        [12, 5],
+        [5, 5],
+      ],
+    },
+    {
+      name: "Bedroom",
+      polygon: [
+        [0, 5],
+        [8, 5],
+        [8, 9],
+        [0, 9],
+      ],
+    },
+    {
+      name: "Bathroom",
+      polygon: [
+        [8, 5],
+        [12, 5],
+        [12, 9],
+        [8, 9],
+      ],
+    },
   ],
 };
 
+const STATUSES: ("open" | "in_progress" | "resolved")[] = [
+  "open",
+  "in_progress",
+  "resolved",
+];
+const PRIORITIES: ("low" | "medium" | "high")[] = ["low", "medium", "high"];
+
+const ISSUE_POSITIONS: { x: number; z: number }[] = [
+  { x: 1.5, z: 1.2 },
+  { x: 6.8, z: 0.5 },
+  { x: 9.2, z: 2.8 },
+  { x: 3.0, z: 6.5 },
+  { x: 10.5, z: 4.2 },
+  { x: 7.0, z: 7.8 },
+  { x: 4.5, z: 3.5 },
+  { x: 2.0, z: 8.2 },
+  { x: 11.0, z: 6.0 },
+  { x: 0.8, z: 4.5 },
+];
+
 const ISSUE_TEMPLATES = [
-  { name: "Crack in foundation", description: "Hairline crack observed in the northeast corner of the foundation slab." },
-  { name: "Plumbing leak under sink", description: "Water pipe beneath the kitchen sink is leaking steadily." },
-  { name: "Electrical outlet short", description: "Living room outlet keeps tripping the breaker when used." },
-  { name: "Window frame misaligned", description: "Bedroom window does not close flush, letting in draft." },
-  { name: "Drywall damage in hallway", description: "Large hole in hallway drywall near the bathroom entrance." },
-  { name: "Missing roof tiles", description: "Several roof tiles came loose after the last storm." },
-  { name: "Bathroom door handle broken", description: "Handle is loose and the latch no longer engages." },
-  { name: "HVAC not cooling", description: "Air conditioning unit is blowing warm air on all settings." },
-  { name: "Paint peeling on ceiling", description: "Living room ceiling paint is bubbling and peeling." },
-  { name: "Cracked kitchen floor tile", description: "Porcelain tile near the island has a visible crack." },
+  {
+    name: "Crack in foundation",
+    description:
+      "Hairline crack observed in the northeast corner of the foundation slab.",
+  },
+  {
+    name: "Plumbing leak under sink",
+    description: "Water pipe beneath the kitchen sink is leaking steadily.",
+  },
+  {
+    name: "Electrical outlet short",
+    description: "Living room outlet keeps tripping the breaker when used.",
+  },
+  {
+    name: "Window frame misaligned",
+    description: "Bedroom window does not close flush, letting in draft.",
+  },
+  {
+    name: "Drywall damage in hallway",
+    description: "Large hole in hallway drywall near the bathroom entrance.",
+  },
+  {
+    name: "Missing roof tiles",
+    description: "Several roof tiles came loose after the last storm.",
+  },
+  {
+    name: "Bathroom door handle broken",
+    description: "Handle is loose and the latch no longer engages.",
+  },
+  {
+    name: "HVAC not cooling",
+    description: "Air conditioning unit is blowing warm air on all settings.",
+  },
+  {
+    name: "Paint peeling on ceiling",
+    description: "Living room ceiling paint is bubbling and peeling.",
+  },
+  {
+    name: "Cracked kitchen floor tile",
+    description: "Porcelain tile near the island has a visible crack.",
+  },
 ];
 
 const COMMENT_TEXTS = [
@@ -97,7 +187,11 @@ async function seed() {
   const users = [];
   for (let i = 1; i <= 20; i++) {
     const username = `user${i}`;
-    const user = await User.create({ username, password: hashedPassword, projects: [] });
+    const user = await User.create({
+      username,
+      password: hashedPassword,
+      projects: [],
+    });
     users.push(user);
   }
   console.log(`Created ${users.length} users`);
@@ -112,16 +206,21 @@ async function seed() {
   const headOfConstruction = users[0];
 
   const issues = [];
-  for (const tmpl of ISSUE_TEMPLATES) {
+  for (let i = 0; i < ISSUE_TEMPLATES.length; i++) {
+    const tmpl = ISSUE_TEMPLATES[i];
     const assignee = users[Math.floor(Math.random() * users.length)];
+    const assignTo = users[Math.floor(Math.random() * users.length)];
     const numComments = 2 + Math.floor(Math.random() * 4);
     const comments = [];
     for (let j = 0; j < numComments; j++) {
       const author = users[Math.floor(Math.random() * users.length)];
-      const createdAt = new Date(Date.now() - Math.random() * 14 * 24 * 60 * 60 * 1000);
+      const createdAt = new Date(
+        Date.now() - Math.random() * 14 * 24 * 60 * 60 * 1000,
+      );
       comments.push({
         author: author._id,
-        content: COMMENT_TEXTS[Math.floor(Math.random() * COMMENT_TEXTS.length)],
+        content:
+          COMMENT_TEXTS[Math.floor(Math.random() * COMMENT_TEXTS.length)],
         createdAt,
       });
     }
@@ -129,7 +228,11 @@ async function seed() {
     const issue = await Issue.create({
       name: tmpl.name,
       description: tmpl.description,
+      status: STATUSES[i % STATUSES.length],
+      priority: PRIORITIES[i % PRIORITIES.length],
       openedBy: assignee._id,
+      assignedTo: assignTo._id,
+      position: ISSUE_POSITIONS[i],
       comments,
     });
     issues.push(issue);
