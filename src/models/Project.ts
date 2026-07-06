@@ -1,18 +1,22 @@
 import mongoose, { Document, Schema, Types } from "mongoose";
-import { IMedia } from "./Comment";
+
+export interface IWorkerRole {
+  worker: Types.ObjectId;
+  role: string;
+}
 
 export interface IProject extends Document {
   projectName: string;
-  owner: Types.ObjectId;
-  workers: Types.ObjectId[];
+  headOfConstruction: Types.ObjectId;
+  workers: IWorkerRole[];
   issues: Types.ObjectId[];
-  media?: IMedia;
+  map_3d?: Record<string, unknown>;
 }
 
-const MediaSchema = new Schema<IMedia>(
+const WorkerRoleSchema = new Schema<IWorkerRole>(
   {
-    url: { type: String, required: true },
-    publicId: { type: String, required: true },
+    worker: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    role: { type: String, required: true },
   },
   { _id: false },
 );
@@ -20,10 +24,14 @@ const MediaSchema = new Schema<IMedia>(
 const ProjectSchema = new Schema<IProject>(
   {
     projectName: { type: String, required: true, unique: true },
-    owner: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    workers: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    headOfConstruction: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    workers: { type: [WorkerRoleSchema], default: [] },
     issues: { type: [Schema.Types.ObjectId], ref: "Issue", default: [] },
-    media: { type: MediaSchema, required: false },
+    map_3d: { type: Schema.Types.Mixed, required: false },
   },
   { timestamps: true },
 );
