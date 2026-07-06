@@ -9,9 +9,9 @@ import Issue from "./models/Issue";
 
 dotenv.config();
 
-const MONGO_URI = process.env.MONGO_URI;
+const MONGO_URI = process.env.MONGO_PROD_URI;
 if (!MONGO_URI) {
-  throw new Error("MONGO_URI is not defined in .env");
+  throw new Error("MONGO_PROD_URI is not defined in .env");
 }
 const ROLES = [
   "Architect",

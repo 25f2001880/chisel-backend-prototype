@@ -8,26 +8,38 @@ import projectRoutes from "./src/routes/project";
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
-const MONGO_URI = process.env.MONGO_URI;
+const MONGO_URI = process.env.MONGO_PROD_URI;
 if (!MONGO_URI) {
-  throw new Error("MONGO_URI is not defined");
+  throw new Error("MONGO_PROD_URI is not defined");
 }
+
 app.use(cors());
 app.use(express.json());
+
+let cachedDb: typeof mongoose | null = null;
+async function ensureDbConnected() {
+  if (cachedDb) return;
+  cachedDb = await mongoose.connect(MONGO_URI!);
+}
+
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureDbConnected();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use("/api", authRoutes);
 app.use("/api", projectRoutes);
 app.use("/convert_3d", model3D);
-mongoose
-  .connect(MONGO_URI)
-  .then(() => {
-    console.log("Connected to MongoDB");
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-    });
-  })
-  .catch((err) => {
-    console.error("MongoDB connection error:", err);
-    process.exit(1);
+
+const PORT = process.env.PORT || 3000;
+if (process.env.NODE_ENV !== "production") {
+  ensureDbConnected().then(() => {
+    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
   });
+}
+
+export default app;
