@@ -1,54 +1,3 @@
-// ─── Interfaces ────────────────────────────────────────────────────────────────
-
-export interface Vector2 {
-  x: number;
-  y: number;
-}
-
-export interface Wall {
-  start: Vector2;
-  end: Vector2;
-  height: number;
-  thickness: number;
-}
-
-export interface Door {
-  position: Vector2;
-  width: number;
-  height: number;
-}
-
-export interface Window {
-  position: Vector2;
-  width: number;
-  height: number;
-}
-
-export interface Floor {
-  vertices: Vector2[];
-}
-
-export interface Dimensions {
-  unit: string;
-  scale?: number;
-}
-
-export interface Metadata {
-  estimatedRooms?: number;
-  blueprintType?: string;
-}
-
-export interface ThreeBlueprintJSON {
-  walls: Wall[];
-  doors: Door[];
-  windows: Window[];
-  floors: Floor[];
-  dimensions: Dimensions;
-  metadata: Metadata;
-}
-
-// ─── Zod Schemas ───────────────────────────────────────────────────────────────
-
 import { z } from "zod";
 
 export const Vector2Schema = z.object({
@@ -98,11 +47,9 @@ export const ThreeBlueprintJSONSchema = z.object({
   metadata: MetadataSchema,
 });
 
-// ─── Error Classes ─────────────────────────────────────────────────────────────
+export type ThreeBlueprintJSON = z.infer<typeof ThreeBlueprintJSONSchema>;
+export type Vector2 = z.infer<typeof Vector2Schema>;
 
-/**
- * Thrown when the blueprint image cannot be fetched (bad URL, non-200, timeout).
- */
 export class BlueprintFetchError extends Error {
   public readonly statusCode?: number;
   public readonly url: string;
@@ -115,9 +62,16 @@ export class BlueprintFetchError extends Error {
   }
 }
 
-/**
- * Thrown when the LLM response cannot be parsed as valid JSON.
- */
+export class BlueprintLLMError extends Error {
+  public readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = "BlueprintLLMError";
+    this.statusCode = statusCode;
+  }
+}
+
 export class BlueprintParseError extends Error {
   public readonly rawResponse: string;
 
@@ -128,18 +82,11 @@ export class BlueprintParseError extends Error {
   }
 }
 
-/**
- * Thrown when parsed JSON fails Zod schema validation (after retry).
- */
 export class BlueprintValidationError extends Error {
   public readonly validationErrors: z.ZodIssue[];
   public readonly rawData: unknown;
 
-  constructor(
-    message: string,
-    validationErrors: z.ZodIssue[],
-    rawData: unknown,
-  ) {
+  constructor(message: string, validationErrors: z.ZodIssue[], rawData: unknown) {
     super(message);
     this.name = "BlueprintValidationError";
     this.validationErrors = validationErrors;

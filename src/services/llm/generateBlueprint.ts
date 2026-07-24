@@ -1,102 +1,83 @@
-import { GoogleGenerativeAI, Part } from "@google/generative-ai";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   ThreeBlueprintJSON,
   ThreeBlueprintJSONSchema,
   BlueprintFetchError,
+  BlueprintLLMError,
   BlueprintParseError,
   BlueprintValidationError,
 } from "./types";
-import { BLUEPRINT_SYSTEM_PROMPT, buildRetryPrompt } from "./prompts";
+import { BLUEPRINT_SYSTEM_PROMPT } from "./prompts";
 
-// ─── Environment ───────────────────────────────────────────────────────────────
+const SUPPORTED_CONTENT_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+];
 
 function getConfig() {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "GEMINI_API_KEY environment variable is not set. " +
-        "Add it to your .env file.",
+      "ANTHROPIC_API_KEY environment variable is not set. Add it to your .env file.",
     );
   }
-  const model = process.env.LLM_MODEL || "gemini-2.0-flash";
-  return { apiKey, model };
+  return { apiKey };
 }
 
-// ─── Image Fetching ────────────────────────────────────────────────────────────
-
-/**
- * Fetch the blueprint image and return it as base64 + its MIME type.
- * Gemini expects inline base64 data, not raw URLs.
- */
-async function fetchImageAsBase64(
-  url: string,
-): Promise<{ base64: string; mimeType: string }> {
+async function validateImageUrl(url: string): Promise<void> {
   let response: Response;
-
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30_000);
-
-    response = await fetch(url, { signal: controller.signal });
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+    response = await fetch(url, { method: "HEAD", signal: controller.signal });
     clearTimeout(timeoutId);
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new BlueprintFetchError(
-        `Image fetch timed out after 30s: ${url}`,
+        `Image HEAD request timed out: ${url}`,
         url,
       );
     }
     throw new BlueprintFetchError(
-      `Failed to fetch image: ${err instanceof Error ? err.message : String(err)}`,
+      `Failed to reach image URL: ${err instanceof Error ? err.message : String(err)}`,
       url,
     );
   }
 
   if (!response.ok) {
     throw new BlueprintFetchError(
-      `Image fetch returned HTTP ${response.status}: ${url}`,
+      `Image URL returned HTTP ${response.status}: ${url}`,
       url,
       response.status,
     );
   }
 
-  const contentType = response.headers.get("content-type") || "image/png";
-  const mimeType = contentType.split(";")[0].trim();
-  const arrayBuffer = await response.arrayBuffer();
-  const base64 = Buffer.from(arrayBuffer).toString("base64");
-
-  return { base64, mimeType };
+  const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!SUPPORTED_CONTENT_TYPES.includes(contentType)) {
+    throw new BlueprintFetchError(
+      `Unsupported content-type "${contentType}" for blueprint URL. ` +
+      `Expected one of: ${SUPPORTED_CONTENT_TYPES.join(", ")}`,
+      url,
+    );
+  }
 }
 
-// ─── Response Cleaning ─────────────────────────────────────────────────────────
-
-/**
- * Strip accidental markdown fences, leading/trailing prose, or whitespace
- * that models sometimes emit even when told not to.
- */
 function cleanLLMResponse(raw: string): string {
   let cleaned = raw.trim();
-
-  // Remove ```json ... ``` or ``` ... ``` fences
   cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, "");
   cleaned = cleaned.replace(/\n?```\s*$/i, "");
-
-  // If there's still prose before the first '{', strip it
   const firstBrace = cleaned.indexOf("{");
   if (firstBrace > 0) {
     cleaned = cleaned.slice(firstBrace);
   }
-
-  // If there's prose after the last '}', strip it
   const lastBrace = cleaned.lastIndexOf("}");
   if (lastBrace !== -1 && lastBrace < cleaned.length - 1) {
     cleaned = cleaned.slice(0, lastBrace + 1);
   }
-
   return cleaned.trim();
 }
-
-// ─── JSON Parsing ──────────────────────────────────────────────────────────────
 
 function parseJSON(raw: string): unknown {
   const cleaned = cleanLLMResponse(raw);
@@ -110,81 +91,75 @@ function parseJSON(raw: string): unknown {
   }
 }
 
-// ─── Core ──────────────────────────────────────────────────────────────────────
-
-/**
- * Takes a blueprint image URL, sends it to a vision-capable LLM,
- * and returns validated JSON conforming to ThreeBlueprintJSON.
- *
- * On validation failure, retries once with a correction prompt.
- * On second failure, throws BlueprintValidationError.
- */
 export async function generateThreeJSBlueprint(
   blueprintUrl: string,
 ): Promise<ThreeBlueprintJSON> {
-  const { apiKey, model: modelName } = getConfig();
+  const { apiKey } = getConfig();
 
-  // 1. Fetch and encode the image
-  const { base64, mimeType } = await fetchImageAsBase64(blueprintUrl);
-
-  // 2. Build the Gemini request
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: modelName });
-
-  const imagePart: Part = {
-    inlineData: { data: base64, mimeType },
-  };
-
-  const chat = model.startChat({
-    history: [
-      {
-        role: "user",
-        parts: [
-          { text: BLUEPRINT_SYSTEM_PROMPT },
-          imagePart,
-          {
-            text: "Analyze this blueprint and return the JSON as specified.",
-          },
-        ],
-      },
-    ],
-  });
-
-  // 3. First attempt
-  const firstResult = await chat.sendMessage(
-    "Analyze this blueprint and return the JSON as specified.",
-  );
-  const firstResponse = firstResult.response.text();
-  const firstParsed = parseJSON(firstResponse);
-
-  const firstValidation = ThreeBlueprintJSONSchema.safeParse(firstParsed);
-  if (firstValidation.success) {
-    return firstValidation.data;
+  if (!blueprintUrl.startsWith("http://") && !blueprintUrl.startsWith("https://")) {
+    throw new BlueprintFetchError(
+      "Blueprint URL must use http or https protocol.",
+      blueprintUrl,
+    );
   }
 
-  // 4. Retry with validation errors
-  const errorDetails = firstValidation.error.issues
-    .map(
-      (issue) =>
-        `- Path: ${issue.path.join(".")} — ${issue.message}`,
-    )
-    .join("\n");
+  await validateImageUrl(blueprintUrl);
 
-  const retryPrompt = buildRetryPrompt(errorDetails);
-  const retryResult = await chat.sendMessage(retryPrompt);
-  const retryResponse = retryResult.response.text();
-  const retryParsed = parseJSON(retryResponse);
+  const anthropic = new Anthropic({ apiKey });
 
-  const retryValidation = ThreeBlueprintJSONSchema.safeParse(retryParsed);
-  if (retryValidation.success) {
-    return retryValidation.data;
+  let response;
+  try {
+    response = await anthropic.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 4096,
+      system: BLUEPRINT_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image",
+              source: { type: "url", url: blueprintUrl },
+            },
+            {
+              type: "text",
+              text: "Analyze this blueprint and return the JSON as specified.",
+            },
+          ],
+        },
+      ],
+    });
+  } catch (err: unknown) {
+    if (err instanceof Anthropic.APIError) {
+      throw new BlueprintLLMError(
+        `Anthropic API error (${err.status}): ${err.message}`,
+        err.status,
+      );
+    }
+    throw new BlueprintLLMError(
+      `Anthropic request failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
-  // 5. Both attempts failed
-  throw new BlueprintValidationError(
-    `Blueprint JSON failed schema validation after retry. ` +
-      `${retryValidation.error.issues.length} issue(s) remaining.`,
-    retryValidation.error.issues,
-    retryParsed,
+  const textBlock = response.content.find(
+    (block): block is Anthropic.Messages.TextBlock => block.type === "text",
   );
+
+  if (!textBlock) {
+    throw new BlueprintLLMError("Anthropic response contained no text content block.");
+  }
+
+  const rawText = textBlock.text;
+  const parsed = parseJSON(rawText);
+  const validation = ThreeBlueprintJSONSchema.safeParse(parsed);
+
+  if (!validation.success) {
+    throw new BlueprintValidationError(
+      `Blueprint JSON failed schema validation: ${validation.error.issues.length} issue(s).`,
+      validation.error.issues,
+      parsed,
+    );
+  }
+
+  return validation.data;
 }

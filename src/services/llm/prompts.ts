@@ -1,9 +1,3 @@
-/**
- * System prompt for blueprint-to-JSON extraction.
- *
- * Embeds the full schema inline so the model cannot guess wrong field names.
- * Instructs strict JSON output — no markdown, no code fences, no explanation.
- */
 export const BLUEPRINT_SYSTEM_PROMPT = `You are a technical blueprint analysis system. You will receive an architectural blueprint or floor plan image.
 
 Your task:
@@ -71,18 +65,3 @@ Rules:
 - Use consistent coordinate space — pick a corner as origin (0,0) and measure in the unit you choose.
 - Every field listed in the schema must be present in your output. Do not add extra fields.
 - Output ONLY the JSON object. Nothing else.`;
-
-/**
- * Follow-up prompt sent when the first LLM response fails validation.
- * The specific Zod errors are interpolated at runtime.
- */
-export function buildRetryPrompt(errors: string): string {
-  return `Your previous JSON response failed schema validation with these errors:
-
-${errors}
-
-Please fix the JSON and output it again. Remember:
-- Output ONLY the corrected JSON object.
-- No markdown, no code fences, no explanation.
-- Every field must conform to the schema I gave you.`;
-}
